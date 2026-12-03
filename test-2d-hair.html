@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SalonBook - Test 2D Hair Try-On</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 16px;
+    }
+    h2 { margin: 0 0 6px; font-size: 20px; }
+    .sub { margin: 0 0 14px; font-size: 13px; color: #94a3b8; text-align: center; }
+
+    .stage-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 640px;
+      aspect-ratio: 4 / 3;
+      background: #1e293b;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 2px solid #334155;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+    }
+    video, canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+    }
+    #status-badge {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      z-index: 10;
+      background: rgba(15, 23, 42, 0.78);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      border: 1px solid rgba(255,255,255,0.15);
+    }
+
+    .controls {
+      width: 100%;
+      max-width: 640px;
+      margin-top: 14px;
+      background: #1e293b;
+      border-radius: 14px;
+      padding: 14px;
+      display: grid;
+      gap: 12px;
+      border: 1px solid #334155;
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .label {
+      font-size: 13px;
+      font-weight: 600;
+      color: #cbd5e1;
+      min-width: 85px;
+    }
+    button.chip, label.upload-btn {
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button.chip.active, label.upload-btn.active {
+      background: #ffc501;
+      color: #0c513f;
+      border-color: #ffc501;
+      font-weight: 700;
+    }
+    .swatch {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: 2px solid #fff;
+      cursor: pointer;
+    }
+    .swatch.active {
+      outline: 3px solid #ffc501;
+      transform: scale(1.1);
+    }
+    .sliders {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .slider-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+    input[type="range"] { width: 100%; accent-color: #ffc501; }
+    input[type="file"] { display: none; }
+  </style>
+
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+</head>
+<body>
+  <h2>SalonBook — Demo 2D Hair Try-On</h2>
+  <p class="sub">Bám trán & độ rộng mặt theo thời gian thực — hỗ trợ đổi kiểu hoặc tải ảnh PNG tách nền</p>
+
+  <div class="stage-wrap">
+    <div id="status-badge">Đang khởi động camera...</div>
+    <video id="webcam" autoplay playsinline muted></video>
+    <canvas id="overlay-canvas"></canvas>
+  </div>
+
+  <div class="controls">
+    <div class="row" id="style-buttons">
+      <span class="label">Kiểu tóc:</span>
+      <button class="chip active" data-style="bangs_thin">Mái thưa</button>
+      <button class="chip" data-style="bangs_side">Mái bay rẽ ngôi</button>
+      <button class="chip" data-style="bob_2d">Bob ôm mặt</button>
+      <button class="chip" data-style="long_2d">Layer dài</button>
+      <label class="upload-btn" id="upload-label" for="png-input">
+        + Ảnh PNG
+        <input id="png-input" type="file" accept="image/png,image/webp,image/jpeg" />
+      </label>
+      <button class="chip" data-style="none">Tắt</button>
+    </div>
+
+    <div class="row" id="color-buttons">
+      <span class="label">Màu tóc:</span>
+      <button class="swatch active" data-color="#3b2314" style="background:#3b2314" title="Nâu hạt dẻ"></button>
+      <button class="swatch" data-color="#1f1a17" style="background:#1f1a17" title="Đen tự nhiên"></button>
+      <button class="swatch" data-color="#7c4d2b" style="background:#7c4d2b" title="Nâu tây"></button>
+      <button class="swatch" data-color="#c49a52" style="background:#c49a52" title="Vàng mật ong"></button>
+      <button class="swatch" data-color="#6e2233" style="background:#6e2233" title="Đỏ rượu"></button>
+    </div>
+
+    <div class="sliders">
+      <label class="slider-item">
+        <span>Chỉnh cao / thấp: <b id="val-y">0</b></span>
+        <input id="offset-y" type="range" min="-80" max="80" step="2" value="0" />
+      </label>
+      <label class="slider-item">
+        <span>Chỉnh độ lớn: <b id="val-scale">1.00</b></span>
+        <input id="scale-mult" type="range" min="0.70" max="1.40" step="0.02" value="1.00" />
+      </label>
+    </div>
+  </div>
+
+  <script>
+    const videoEl = document.getElementById("webcam");
+    const canvasEl = document.getElementById("overlay-canvas");
+    const ctx = canvasEl.getContext("2d");
+    const statusEl = document.getElementById("status-badge");
+
+    const W = 640;
+    const H = 480;
+    canvasEl.width = W;
+    canvasEl.height = H;
+
+    let currentStyle = "bangs_thin";
+    let currentColor = "#3b2314";
+    let offsetY = 0;
+    let scaleMult = 1.0;
+    let customImg = null;
+
+    // Vẽ mẫu tóc 2D trực tiếp trên canvas (tọa độ chuẩn hóa theo chiều rộng khuôn mặt = 100)
+    function drawBuiltInHair(c, style, color) {
+      c.fillStyle = color;
+      c.strokeStyle = color;
+      c.lineCap = "round";
+
+      // Đỉnh đầu phía trên trán
+      c.beginPath();
+      c.ellipse(0, -42, 62, 34, 0, Math.PI, Math.PI * 2);
+      c.fill();
+
+      if (style === "bangs_thin") {
+        // Mái thưa lưa thưa rủ nhẹ trên trán
+        for (let x = -46; x <= 46; x += 11.5) {
+          const len = 24 + Math.sin(x * 0.08) * 5;
+          c.lineWidth = 4.2;
+          c.beginPath();
+          c.moveTo(x, -26);
+          c.quadraticCurveTo(x + (x > 0 ? 2 : -2), -26 + len * 0.55, x + (x > 0 ? 4 : -4), -26 + len);
+          c.stroke();
+        }
+      } else if (style === "bangs_side") {
+        // Mái bay rẽ ngôi 2 bên ôm má
+        c.lineWidth = 10;
+        c.beginPath();
+        c.moveTo(0, -48);
+        c.quadraticCurveTo(-48, -35, -62, 18);
+        c.stroke();
+
+        c.beginPath();
+        c.moveTo(0, -48);
+        c.quadraticCurveTo(48, -35, 62, 18);
+        c.stroke();
+      } else if (style === "bob_2d") {
+        // Mái bằng nhẹ + 2 bên tóc bob ôm cằm
+        for (let x = -44; x <= 44; x += 9) {
+          c.lineWidth = 6.5;
+          c.beginPath();
+          c.moveTo(x, -26);
+          c.lineTo(x, -4);
+          c.stroke();
+        }
+        c.beginPath();
+        c.moveTo(-60, -32);
+        c.quadraticCurveTo(-68, 22, -46, 46);
+        c.lineTo(-34, 42);
+        c.quadraticCurveTo(-48, 18, -46, -26);
+        c.closePath();
+        c.fill();
+
+        c.beginPath();
+        c.moveTo(60, -32);
+        c.quadraticCurveTo(68, 22, 46, 46);
+        c.lineTo(34, 42);
+        c.quadraticCurveTo(48, 18, 46, -26);
+        c.closePath();
+        c.fill();
+      } else if (style === "long_2d") {
+        // Mái bay + 2 lọn layer dài rủ xuống
+        c.lineWidth = 8;
+        c.beginPath();
+        c.moveTo(0, -48);
+        c.quadraticCurveTo(-45, -34, -58, 12);
+        c.stroke();
+        c.beginPath();
+        c.moveTo(0, -48);
+        c.quadraticCurveTo(45, -34, 58, 12);
+        c.stroke();
+
+        c.beginPath();
+        c.moveTo(-60, -32);
+        c.quadraticCurveTo(-72, 35, -58, 115);
+        c.lineTo(-42, 112);
+        c.quadraticCurveTo(-52, 35, -46, -26);
+        c.closePath();
+        c.fill();
+
+        c.beginPath();
+        c.moveTo(60, -32);
+        c.quadraticCurveTo(72, 35, 58, 115);
+        c.lineTo(42, 112);
+        c.quadraticCurveTo(52, 35, 46, -26);
+        c.closePath();
+        c.fill();
+      }
+    }
+
+    const faceMesh = new FaceMesh({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+    });
+
+    faceMesh.setOptions({
+      maxNumFaces: 1,
+      refineLandmarks: true,
+      minDetectionConfidence: 0.5,
+      minTrackingConfidence: 0.5
+    });
+
+    faceMesh.onResults((results) => {
+      ctx.clearRect(0, 0, W, H);
+
+      const landmarks = results.multiFaceLandmarks?.[0];
+      if (!landmarks) {
+        statusEl.textContent = "Chưa thấy khuôn mặt — nhìn thẳng vào camera";
+        return;
+      }
+
+      statusEl.textContent = "Đã nhận diện khuôn mặt ✓";
+      if (currentStyle === "none") return;
+
+      const forehead = landmarks[10];
+      const leftCheek = landmarks[234];
+      const rightCheek = landmarks[454];
+
+      const fx = forehead.x * W;
+      const fy = forehead.y * H;
+      const lx = leftCheek.x * W;
+      const ly = leftCheek.y * H;
+      const rx = rightCheek.x * W;
+      const ry = rightCheek.y * H;
+
+      const faceWidthPx = Math.hypot(rx - lx, ry - ly);
+      const roll = Math.atan2(ry - ly, rx - lx);
+
+      // Neo quanh vùng trán để tóc mái/tóc bám đúng đường chân tóc
+      const anchorX = fx;
+      const anchorY = fy + offsetY;
+      const unitScale = (faceWidthPx / 100) * scaleMult;
+
+      ctx.save();
+      ctx.translate(anchorX, anchorY);
+      ctx.rotate(roll);
+      ctx.scale(unitScale, unitScale);
+
+      if (currentStyle === "custom_png" && customImg) {
+        const imgW = 145;
+        const imgH = (customImg.naturalHeight / customImg.naturalWidth) * imgW;
+        ctx.drawImage(customImg, -imgW / 2, -imgH * 0.42, imgW, imgH);
+      } else {
+        drawBuiltInHair(ctx, currentStyle, currentColor);
+      }
+
+      ctx.restore();
+    });
+
+    const cam = new Camera(videoEl, {
+      onFrame: async () => {
+        await faceMesh.send({ image: videoEl });
+      },
+      width: W,
+      height: H
+    });
+
+    cam.start().catch(() => {
+      statusEl.textContent = "Không mở được webcam (chạy qua localhost / Live Server và cấp quyền camera).";
+    });
+
+    document.querySelectorAll("#style-buttons .chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#style-buttons .chip").forEach((b) => b.classList.remove("active"));
+        document.getElementById("upload-label").classList.remove("active");
+        btn.classList.add("active");
+        currentStyle = btn.dataset.style;
+      });
+    });
+
+    document.getElementById("png-input").addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          customImg = img;
+          currentStyle = "custom_png";
+          document.querySelectorAll("#style-buttons .chip").forEach((b) => b.classList.remove("active"));
+          document.getElementById("upload-label").classList.add("active");
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    document.querySelectorAll("#color-buttons .swatch").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#color-buttons .swatch").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentColor = btn.dataset.color;
+      });
+    });
+
+    document.getElementById("offset-y").addEventListener("input", (e) => {
+      offsetY = parseFloat(e.target.value);
+      document.getElementById("val-y").textContent = offsetY;
+    });
+
+    document.getElementById("scale-mult").addEventListener("input", (e) => {
+      scaleMult = parseFloat(e.target.value);
+      document.getElementById("val-scale").textContent = scaleMult.toFixed(2);
+    });
+  </script>
+</body>
+</html>
