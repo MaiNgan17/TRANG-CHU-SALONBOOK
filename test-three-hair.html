@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SalonBook - Test 3D Hair Try-On (Three.js)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 16px;
+    }
+    h2 { margin: 0 0 6px; font-size: 20px; }
+    .sub { margin: 0 0 14px; font-size: 13px; color: #94a3b8; text-align: center; }
+
+    .stage-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 640px;
+      aspect-ratio: 4 / 3;
+      background: #1e293b;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 2px solid #334155;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+    }
+    video, canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1); /* Lật gương cho tự nhiên */
+    }
+    #status-badge {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      z-index: 10;
+      background: rgba(15, 23, 42, 0.78);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      border: 1px solid rgba(255,255,255,0.15);
+    }
+
+    .controls {
+      width: 100%;
+      max-width: 640px;
+      margin-top: 14px;
+      background: #1e293b;
+      border-radius: 14px;
+      padding: 14px;
+      display: grid;
+      gap: 12px;
+      border: 1px solid #334155;
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .label {
+      font-size: 13px;
+      font-weight: 600;
+      color: #cbd5e1;
+      min-width: 85px;
+    }
+    button.chip {
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button.chip.active {
+      background: #ffc501;
+      color: #0c513f;
+      border-color: #ffc501;
+      font-weight: 700;
+    }
+    .swatch {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: 2px solid #fff;
+      cursor: pointer;
+    }
+    .swatch.active {
+      outline: 3px solid #ffc501;
+      transform: scale(1.1);
+    }
+    .sliders {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .slider-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+    input[type="range"] { width: 100%; accent-color: #ffc501; }
+  </style>
+
+  <!-- Three.js & GLTFLoader -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/js/loaders/GLTFLoader.js"></script>
+
+  <!-- MediaPipe FaceMesh & Camera Utils -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+</head>
+<body>
+  <h2>SalonBook — Demo 3D Hair Try-On</h2>
+  <p class="sub">Bật webcam để thử các kiểu tóc 3D bám theo chuyển động đầu (bản test độc lập)</p>
+
+  <div class="stage-wrap">
+    <div id="status-badge">Đang khởi động camera...</div>
+    <video id="webcam" autoplay playsinline muted></video>
+    <canvas id="three-canvas"></canvas>
+  </div>
+
+  <div class="controls">
+    <div class="row" id="style-buttons">
+      <span class="label">Kiểu tóc:</span>
+      <button class="chip active" data-style="bob">Tóc Bob ôm mặt</button>
+      <button class="chip" data-style="layer">Layer dài</button>
+      <button class="chip" data-style="ponytail">Mái thưa + Buộc cao</button>
+      <button class="chip" data-style="curly">Xoăn phồng</button>
+      <button class="chip" data-style="none">Tắt tóc</button>
+    </div>
+
+    <div class="row" id="color-buttons">
+      <span class="label">Màu nhuộm:</span>
+      <button class="swatch active" data-color="#1c1917" style="background:#1c1917" title="Đen tự nhiên"></button>
+      <button class="swatch" data-color="#4a2c18" style="background:#4a2c18" title="Nâu hạt dẻ"></button>
+      <button class="swatch" data-color="#7c4d2b" style="background:#7c4d2b" title="Nâu tây"></button>
+      <button class="swatch" data-color="#c89d54" style="background:#c89d54" title="Vàng khói"></button>
+      <button class="swatch" data-color="#6b1d2f" style="background:#6b1d2f" title="Đỏ rượu"></button>
+    </div>
+
+    <div class="sliders">
+      <label class="slider-item">
+        <span>Chỉnh cao / thấp: <b id="val-y">0.00</b></span>
+        <input id="offset-y" type="range" min="-0.35" max="0.35" step="0.01" value="0" />
+      </label>
+      <label class="slider-item">
+        <span>Chỉnh độ lớn tóc: <b id="val-scale">1.00</b></span>
+        <input id="scale-mult" type="range" min="0.75" max="1.35" step="0.02" value="1" />
+      </label>
+    </div>
+  </div>
+
+  <script>
+    const videoEl = document.getElementById("webcam");
+    const canvasEl = document.getElementById("three-canvas");
+    const statusEl = document.getElementById("status-badge");
+
+    let currentStyle = "bob";
+    let currentColor = "#1c1917";
+    let offsetY = 0;
+    let scaleMult = 1;
+
+    // 1. Khởi tạo Three.js Scene
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, 640 / 480, 0.1, 100);
+    camera.position.set(0, 0, 3);
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: canvasEl,
+      alpha: true,
+      antialias: true
+    });
+    renderer.setSize(640, 480);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+    // Ánh sáng cơ bản
+    const ambientLight = new THREE.AmbientLight(0xffffff, 1.1);
+    scene.add(ambientLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+    dirLight.position.set(0.5, 1.5, 2);
+    scene.add(dirLight);
+
+    // Group neo theo đầu người dùng
+    const headAnchor = new THREE.Group();
+    headAnchor.visible = false;
+    scene.add(headAnchor);
+
+    // 2. Tạo vật liệu tóc & các khối kiểu tóc 3D demo
+    function createHairMaterial(hex) {
+      return new THREE.MeshStandardMaterial({
+        color: new THREE.Color(hex),
+        roughness: 0.55,
+        metalness: 0.08
+      });
+    }
+
+    function buildHairMesh(style, colorHex) {
+      const group = new THREE.Group();
+      if (style === "none") return group;
+
+      const mat = createHairMaterial(colorHex);
+
+      // Chỏm tóc chính ôm phần đỉnh đầu
+      const capGeo = new THREE.SphereGeometry(0.62, 32, 24, 0, Math.PI * 2, 0, Math.PI * 0.62);
+      const cap = new THREE.Mesh(capGeo, mat);
+      cap.position.set(0, 0.14, -0.08);
+      cap.scale.set(1.02, 1.05, 1.12);
+      group.add(cap);
+
+      // Phần tóc mái phía trước trán
+      const bangsGeo = new THREE.CylinderGeometry(0.52, 0.56, 0.24, 24, 1, true, -Math.PI * 0.36, Math.PI * 0.72);
+      const bangs = new THREE.Mesh(bangsGeo, mat);
+      bangs.position.set(0, 0.24, 0.07);
+      bangs.rotation.x = 0.12;
+      group.add(bangs);
+
+      if (style === "bob") {
+        // Hai lọn tóc ôm hai bên má tới cằm
+        const sideGeo = new THREE.CylinderGeometry(0.16, 0.21, 0.72, 18);
+        const leftSide = new THREE.Mesh(sideGeo, mat);
+        leftSide.position.set(-0.52, -0.15, -0.02);
+        leftSide.rotation.z = -0.08;
+
+        const rightSide = leftSide.clone();
+        rightSide.position.x = 0.52;
+        rightSide.rotation.z = 0.08;
+
+        group.add(leftSide, rightSide);
+      } else if (style === "layer") {
+        // Hai lọn layer dài rủ qua vai
+        const longGeo = new THREE.CylinderGeometry(0.17, 0.11, 1.25, 18);
+        const leftLong = new THREE.Mesh(longGeo, mat);
+        leftLong.position.set(-0.54, -0.4, -0.03);
+        leftLong.rotation.z = -0.05;
+
+        const rightLong = leftLong.clone();
+        rightLong.position.x = 0.54;
+        rightLong.rotation.z = 0.05;
+
+        group.add(leftLong, rightLong);
+      } else if (style === "ponytail") {
+        // Đuôi tóc buộc cao phía sau đỉnh đầu
+        const bunGeo = new THREE.SphereGeometry(0.24, 20, 20);
+        const bun = new THREE.Mesh(bunGeo, mat);
+        bun.position.set(0, 0.58, -0.45);
+
+        const tailGeo = new THREE.ConeGeometry(0.24, 0.85, 20);
+        const tail = new THREE.Mesh(tailGeo, mat);
+        tail.position.set(0, 0.2, -0.58);
+        tail.rotation.x = -0.35;
+
+        group.add(bun, tail);
+      } else if (style === "curly") {
+        // Các lọn xoăn phồng hai bên
+        const offsets = [
+          [-0.55, 0.02, 0.02, 0.2],
+          [-0.58, -0.24, -0.02, 0.22],
+          [-0.52, -0.48, -0.04, 0.19],
+          [0.55, 0.02, 0.02, 0.2],
+          [0.58, -0.24, -0.02, 0.22],
+          [0.52, -0.48, -0.04, 0.19]
+        ];
+        offsets.forEach(([x, y, z, r]) => {
+          const curl = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 18), mat);
+          curl.position.set(x, y, z);
+          group.add(curl);
+        });
+      }
+
+      return group;
+    }
+
+    let hairObject = buildHairMesh(currentStyle, currentColor);
+    headAnchor.add(hairObject);
+
+    function refreshHair() {
+      headAnchor.remove(hairObject);
+      hairObject = buildHairMesh(currentStyle, currentColor);
+      headAnchor.add(hairObject);
+    }
+
+    /*
+      Nếu sau này có file model 3D (.glb), bạn có thể tải bằng GLTFLoader như sau:
+      const loader = new THREE.GLTFLoader();
+      loader.load('./models/hair-bob.glb', (gltf) => {
+        headAnchor.remove(hairObject);
+        hairObject = gltf.scene;
+        hairObject.scale.set(0.8, 0.8, 0.8);
+        headAnchor.add(hairObject);
+      });
+    */
+
+    // 3. Khởi tạo MediaPipe FaceMesh để bám theo đầu
+    const faceMesh = new FaceMesh({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+    });
+
+    faceMesh.setOptions({
+      maxNumFaces: 1,
+      refineLandmarks: true,
+      minDetectionConfidence: 0.5,
+      minTrackingConfidence: 0.5
+    });
+
+    faceMesh.onResults((results) => {
+      const landmarks = results.multiFaceLandmarks?.[0];
+      if (!landmarks) {
+        headAnchor.visible = false;
+        statusEl.textContent = "Chưa thấy khuôn mặt — hãy nhìn thẳng vào camera";
+        renderer.render(scene, camera);
+        return;
+      }
+
+      statusEl.textContent = "Đã nhận diện khuôn mặt ✓";
+      headAnchor.visible = true;
+
+      // Các điểm mốc quan trọng trên mặt
+      const forehead = landmarks[10];   // Đỉnh trán
+      const chin = landmarks[152];      // Cằm
+      const leftCheek = landmarks[234]; // Thái dương / má trái
+      const rightCheek = landmarks[454];// Thái dương / má phải
+      const nose = landmarks[1];        // Đầu mũi
+
+      // Tính bề ngang khuôn mặt để scale tóc
+      const dx = rightCheek.x - leftCheek.x;
+      const dy = rightCheek.y - leftCheek.y;
+      const faceWidth = Math.hypot(dx, dy);
+
+      // Quy đổi tọa độ normalized [0..1] sang không gian Three.js
+      const centerX = (leftCheek.x + rightCheek.x) / 2;
+      const centerY = (forehead.y + chin.y) / 2;
+
+      const worldX = (centerX - 0.5) * 3.1;
+      const worldY = -(centerY - 0.5) * 2.35 + offsetY;
+
+      headAnchor.position.set(worldX, worldY, 0);
+
+      const baseScale = faceWidth * 2.55 * scaleMult;
+      headAnchor.scale.set(baseScale, baseScale, baseScale);
+
+      // Tính góc nghiêng đầu (roll, yaw, pitch)
+      const roll = -Math.atan2(dy, dx);
+      const midX = (leftCheek.x + rightCheek.x) / 2;
+      const yaw = (nose.x - midX) * 2.2;
+      const midY = (forehead.y + chin.y) / 2;
+      const pitch = (nose.y - midY) * 1.6;
+
+      headAnchor.rotation.set(pitch, yaw, roll);
+
+      renderer.render(scene, camera);
+    });
+
+    // 4. Mở webcam
+    const cam = new Camera(videoEl, {
+      onFrame: async () => {
+        await faceMesh.send({ image: videoEl });
+      },
+      width: 640,
+      height: 480
+    });
+
+    cam.start().catch(() => {
+      statusEl.textContent = "Không mở được webcam (hãy cấp quyền camera hoặc chạy qua Live Server / localhost).";
+    });
+
+    // 5. Sự kiện giao diện
+    document.querySelectorAll("#style-buttons .chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#style-buttons .chip").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentStyle = btn.dataset.style;
+        refreshHair();
+      });
+    });
+
+    document.querySelectorAll("#color-buttons .swatch").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#color-buttons .swatch").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentColor = btn.dataset.color;
+        refreshHair();
+      });
+    });
+
+    document.getElementById("offset-y").addEventListener("input", (e) => {
+      offsetY = parseFloat(e.target.value);
+      document.getElementById("val-y").textContent = offsetY.toFixed(2);
+    });
+
+    document.getElementById("scale-mult").addEventListener("input", (e) => {
+      scaleMult = parseFloat(e.target.value);
+      document.getElementById("val-scale").textContent = scaleMult.toFixed(2);
+    });
+  </script>
+</body>
+</html>
