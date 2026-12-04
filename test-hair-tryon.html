@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Test Thử Kiểu Tóc - SalonBook</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #faf9ef;
+      color: #173b32;
+      padding: 20px;
+    }
+    .wrap {
+      max-width: 960px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.2fr 0.8fr;
+      gap: 20px;
+    }
+    @media (max-width: 780px) {
+      .wrap { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #dde5d8;
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 8px 24px rgba(12, 81, 63, 0.06);
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 20px;
+      color: #0c513f;
+    }
+    .sub {
+      margin: 0 0 14px;
+      font-size: 13px;
+      color: #55685f;
+    }
+    .stage {
+      width: 100%;
+      aspect-ratio: 4 / 5;
+      background: #eef3ec;
+      border-radius: 12px;
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+      border: 1px dashed #b9c8b5;
+    }
+    canvas {
+      max-width: 100%;
+      max-height: 100%;
+      display: block;
+      touch-action: none;
+    }
+    .section {
+      margin-bottom: 16px;
+    }
+    .label-title {
+      display: block;
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      color: #0c513f;
+    }
+    .hair-list {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .hair-btn {
+      border: 1px solid #d5dfd0;
+      background: #f8faf7;
+      color: #173b32;
+      border-radius: 10px;
+      padding: 10px 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .hair-btn.active {
+      background: #0c513f;
+      color: #ffffff;
+      border-color: #0c513f;
+    }
+    .slider-row {
+      margin-bottom: 10px;
+    }
+    .slider-row label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12.5px;
+      margin-bottom: 4px;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: #0c513f;
+    }
+    .actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      border: none;
+      border-radius: 10px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-primary {
+      background: #0c513f;
+      color: #ffffff;
+    }
+    .btn-yellow {
+      background: #ffc501;
+      color: #0c513f;
+    }
+    .btn-light {
+      background: #eef3ec;
+      color: #173b32;
+    }
+    .note {
+      margin-top: 10px;
+      font-size: 12px;
+      color: #5d6e66;
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Thử kiểu tóc nhanh (Test Canvas)</h1>
+      <p class="sub">Tải ảnh mặt lên, chọn kiểu tóc rồi kéo thanh trượt để căn khớp khuôn mặt.</p>
+      <div class="stage">
+        <canvas id="canvas" width="600" height="750"></canvas>
+      </div>
+      <div id="status" class="note">Đang dùng ảnh mẫu thử nghiệm — bạn có thể tải ảnh chân dung của bạn lên.</div>
+    </div>
+
+    <div class="card">
+      <div class="section">
+        <span class="label-title">1. Chọn ảnh khuôn mặt</span>
+        <input type="file" id="photoInput" accept="image/*" />
+      </div>
+
+      <div class="section">
+        <span class="label-title">2. Chọn mẫu tóc</span>
+        <div class="hair-list" id="hairList"></div>
+      </div>
+
+      <div class="section">
+        <span class="label-title">3. Tinh chỉnh khớp đầu</span>
+        <div class="slider-row">
+          <label><span>Kích thước</span><span id="scaleVal">100%</span></label>
+          <input type="range" id="scaleRange" min="50" max="160" value="100" />
+        </div>
+        <div class="slider-row">
+          <label><span>Dịch ngang (X)</span><span id="xVal">0px</span></label>
+          <input type="range" id="xRange" min="-180" max="180" value="0" />
+        </div>
+        <div class="slider-row">
+          <label><span>Dịch dọc (Y)</span><span id="yVal">0px</span></label>
+          <input type="range" id="yRange" min="-180" max="180" value="0" />
+        </div>
+        <div class="slider-row">
+          <label><span>Góc xoay</span><span id="rotVal">0°</span></label>
+          <input type="range" id="rotRange" min="-35" max="35" value="0" />
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="button" class="btn btn-light" id="resetBtn">Đặt lại</button>
+        <button type="button" class="btn btn-yellow" id="downloadBtn">Tải ảnh thử</button>
+      </div>
+
+      <p class="note">
+        Mẹo: Khi thay bằng ảnh tóc PNG tách nền thật của salon, chỉ cần đổi hàm vẽ SVG ở <code>HAIR_STYLES</code> thành <code>new Image()</code> trỏ tới file <code>.png</code> là xong.
+      </p>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const photoInput = document.getElementById("photoInput");
+    const hairListEl = document.getElementById("hairList");
+    const statusEl = document.getElementById("status");
+
+    const scaleRange = document.getElementById("scaleRange");
+    const xRange = document.getElementById("xRange");
+    const yRange = document.getElementById("yRange");
+    const rotRange = document.getElementById("rotRange");
+
+    const scaleVal = document.getElementById("scaleVal");
+    const xVal = document.getElementById("xVal");
+    const yVal = document.getElementById("yVal");
+    const rotVal = document.getElementById("rotVal");
+
+    // Tạo ảnh nền khuôn mặt mẫu để test ngay không cần chọn file
+    function createDemoFaceImage() {
+      const temp = document.createElement("canvas");
+      temp.width = 600;
+      temp.height = 750;
+      const tctx = temp.getContext("2d");
+
+      tctx.fillStyle = "#f4efe6";
+      tctx.fillRect(0, 0, 600, 750);
+
+      // Cổ & áo
+      tctx.fillStyle = "#e2b49a";
+      tctx.fillRect(255, 430, 90, 120);
+      tctx.fillStyle = "#0c513f";
+      tctx.beginPath();
+      tctx.roundRect(150, 520, 300, 230, 40);
+      tctx.fill();
+
+      // Khuôn mặt
+      tctx.fillStyle = "#f2c6ad";
+      tctx.beginPath();
+      tctx.ellipse(300, 315, 112, 142, 0, 0, Math.PI * 2);
+      tctx.fill();
+
+      // Mắt & lông mày
+      tctx.strokeStyle = "#5a3d2e";
+      tctx.lineWidth = 4;
+      tctx.beginPath();
+      tctx.arc(258, 285, 18, Math.PI * 1.15, Math.PI * 1.85);
+      tctx.stroke();
+      tctx.beginPath();
+      tctx.arc(342, 285, 18, Math.PI * 1.15, Math.PI * 1.85);
+      tctx.stroke();
+
+      tctx.fillStyle = "#2b1d16";
+      tctx.beginPath();
+      tctx.arc(258, 305, 6, 0, Math.PI * 2);
+      tctx.arc(342, 305, 6, 0, Math.PI * 2);
+      tctx.fill();
+
+      // Miệng cười nhẹ
+      tctx.strokeStyle = "#c96f6b";
+      tctx.lineWidth = 4;
+      tctx.beginPath();
+      tctx.arc(300, 365, 24, 0.15 * Math.PI, 0.85 * Math.PI);
+      tctx.stroke();
+
+      const img = new Image();
+      img.src = temp.toDataURL();
+      return img;
+    }
+
+    // Các kiểu tóc mẫu dạng SVG chuyển thành Image
+    const HAIR_STYLES = [
+      {
+        name: "Layer Bob",
+        baseX: 300,
+        baseY: 275,
+        baseW: 310,
+        baseH: 310,
+        svg: `
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320">
+            <path d="M55 170 C55 55, 265 55, 265 170 C282 225, 265 265, 225 262 C215 215, 212 150, 195 125 C165 148, 125 148, 95 125 C78 150, 75 215, 65 262 C40 250, 40 210, 55 170 Z" fill="#3b261d"/>
+            <path d="M95 125 C120 155, 145 145, 160 128 C175 145, 200 155, 225 125" fill="none" stroke="#57392c" stroke-width="6" stroke-linecap="round"/>
+          </svg>
+        `
+      },
+      {
+        name: "Dài Layer",
+        baseX: 300,
+        baseY: 315,
+        baseW: 340,
+        baseH: 430,
+        svg: `
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 430">
+            <path d="M55 165 C55 35, 285 35, 285 165 C305 255, 295 365, 260 412 C230 390, 225 320, 220 210 C205 140, 195 110, 170 105 C145 110, 135 140, 120 210 C115 320, 110 390, 80 412 C45 365, 35 255, 55 165 Z" fill="#4a2e20"/>
+          </svg>
+        `
+      },
+      {
+        name: "Nâu Trà Mái Thưa",
+        baseX: 300,
+        baseY: 295,
+        baseW: 330,
+        baseH: 370,
+        svg: `
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 330 370">
+            <path d="M60 165 C60 40, 270 40, 270 165 C285 245, 275 315, 245 350 C222 330, 222 250, 215 160 L115 160 C108 250, 108 330, 85 350 C55 315, 45 245, 60 165 Z" fill="#6b442a"/>
+            <path d="M105 95 L98 152 M122 95 L118 155 M140 95 L138 156 M158 95 L158 156 M176 95 L178 156 M194 95 L198 155 M212 95 L220 152" stroke="#855637" stroke-width="6" stroke-linecap="round"/>
+          </svg>
+        `
+      }
+    ];
+
+    const hairImages = HAIR_STYLES.map(style => {
+      const img = new Image();
+      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(style.svg.trim());
+      return img;
+    });
+
+    let faceImg = createDemoFaceImage();
+    let currentStyleIndex = 0;
+
+    function getParams() {
+      return {
+        scale: Number(scaleRange.value) / 100,
+        offsetX: Number(xRange.value),
+        offsetY: Number(yRange.value),
+        angle: (Number(rotRange.value) * Math.PI) / 180
+      };
+    }
+
+    function updateLabels() {
+      scaleVal.textContent = `${scaleRange.value}%`;
+      xVal.textContent = `${xRange.value}px`;
+      yVal.textContent = `${yRange.value}px`;
+      rotVal.textContent = `${rotRange.value}°`;
+    }
+
+    function draw() {
+      updateLabels();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // 1. Vẽ ảnh khuôn mặt vừa khung canvas
+      if (faceImg.complete && faceImg.naturalWidth > 0) {
+        const ratio = Math.min(canvas.width / faceImg.naturalWidth, canvas.height / faceImg.naturalHeight);
+        const w = faceImg.naturalWidth * ratio;
+        const h = faceImg.naturalHeight * ratio;
+        const x = (canvas.width - w) / 2;
+        const y = (canvas.height - h) / 2;
+        ctx.drawImage(faceImg, x, y, w, h);
+      }
+
+      // 2. Vẽ mẫu tóc theo vị trí & thông số chỉnh tay
+      const style = HAIR_STYLES[currentStyleIndex];
+      const hairImg = hairImages[currentStyleIndex];
+      if (style && hairImg && hairImg.complete) {
+        const { scale, offsetX, offsetY, angle } = getParams();
+        const drawW = style.baseW * scale;
+        const drawH = style.baseH * scale;
+
+        ctx.save();
+        ctx.translate(style.baseX + offsetX, style.baseY + offsetY);
+        ctx.rotate(angle);
+        ctx.drawImage(hairImg, -drawW / 2, -drawH / 2, drawW, drawH);
+        ctx.restore();
+      }
+    }
+
+    // Render nút chọn kiểu tóc
+    HAIR_STYLES.forEach((style, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "hair-btn" + (idx === 0 ? " active" : "");
+      btn.textContent = style.name;
+      btn.addEventListener("click", () => {
+        currentStyleIndex = idx;
+        document.querySelectorAll(".hair-btn").forEach((b, i) => {
+          b.classList.toggle("active", i === idx);
+        });
+        draw();
+      });
+      hairListEl.appendChild(btn);
+    });
+
+    // Tải ảnh từ máy
+    photoInput.addEventListener("change", e => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const nextImg = new Image();
+        nextImg.onload = () => {
+          faceImg = nextImg;
+          statusEl.textContent = `Đã tải ảnh: ${file.name}. Dùng thanh trượt để chỉnh cho khớp đầu.`;
+          draw();
+        };
+        nextImg.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    [scaleRange, xRange, yRange, rotRange].forEach(input => {
+      input.addEventListener("input", draw);
+    });
+
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      scaleRange.value = 100;
+      xRange.value = 0;
+      yRange.value = 0;
+      rotRange.value = 0;
+      draw();
+    });
+
+    document.getElementById("downloadBtn").addEventListener("click", () => {
+      const link = document.createElement("a");
+      link.download = "salonbook-thu-kieu-toc.png";
+      link.href = canvas.toDataURL("image/png");
+      link.click();
+    });
+
+    faceImg.onload = draw;
+    hairImages.forEach(img => { img.onload = draw; });
+    draw();
+  </script>
+</body>
+</html>
